@@ -17,7 +17,7 @@ param(
 $ErrorActionPreference = 'Continue'
 if (-not (Test-Path $Installer)) { Write-Error "installer not found: $Installer"; exit 2 }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
-$Out    = (Resolve-Path $Out).Path
+$Out    = (Resolve-Path $Out).ProviderPath   # plain path, also on network shares (.NET needs it)
 # Short path on purpose: avoids long/8.3 TEMP paths (C:\Users\RUNNER~1\...) in the installer.
 $Work   = Join-Path 'C:\smoke' ([guid]::NewGuid().ToString('N').Substring(0, 8))
 $Prefix = Join-Path $Work 'studio'
