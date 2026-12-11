@@ -73,7 +73,11 @@ function Finish {
 }
 
 function Get-HealthStatus($Port) {
-  try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://localhost:$Port/api/workspace/status/").Content }
+  # Windows PowerShell 5.1 returns byte[] when the server sends no Content-Type: decode it.
+  try {
+    $c = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://localhost:$Port/api/workspace/status/").Content
+    if ($c -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($c) } else { "$c" }
+  }
   catch { '' }
 }
 
@@ -103,6 +107,8 @@ if (-not $Launcher) {
               Select-Object -First 1
   if ($Launcher) { $Prefix = $Launcher.DirectoryName; $Where = "$Prefix (installer ignored --prefix)" }
 }
+Get-ChildItem $Prefix -Filter '*.log' -ErrorAction SilentlyContinue |
+  ForEach-Object { "----- $($_.FullName)" | Add-Content $diag; Get-Content $_.FullName | Add-Content $diag }
 "----- files under $Work" | Add-Content $diag
 Get-ChildItem $Work -Recurse -Depth 1 -ErrorAction SilentlyContinue | ForEach-Object FullName | Add-Content $diag
 $Log = Join-Path $Prefix 'workspace\.metadata\.log'
