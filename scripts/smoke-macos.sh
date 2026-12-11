@@ -47,27 +47,39 @@ if [ "$(uname -m)" = arm64 ] && ! /usr/bin/pgrep -q oahd; then
   softwareupdate --install-rosetta --agree-to-license > "$OUT/rosetta.log" 2>&1
 fi
 
-# --- 1. Install: mount the dmg and copy the .app, as a user would -----------------
+# --- 1. Install ----------------------------------------------------------------------
+# The .dmg holds either an InstallBuilder installer app (Contents/MacOS/installbuilder.sh)
+# or Studio itself. Installer: run it unattended. Plain app: copy it, as a user would.
 t0=$(now)
+GK=""
 if hdiutil attach "$INSTALLER" -nobrowse -readonly -mountpoint "$MNT" > "$OUT/install.log" 2>&1; then
-  SRC="$(find "$MNT" -maxdepth 1 -name 'BonitaStudio*.app' | head -1)"
-  [ -n "$SRC" ] && cp -R "$SRC" "$PREFIX/" >> "$OUT/install.log" 2>&1
-  APP="$PREFIX/$(basename "${SRC:-none}")"
+  SRC="$(find "$MNT" -maxdepth 1 -name '*.app' | head -1)"
+  if [ -n "$SRC" ]; then
+    # Gatekeeper: what users download must be signed and notarized, or they get a warning.
+    spctl --assess --type execute -vv "$SRC" >> "$OUT/install.log" 2>&1 && GK=ok || GK=rejected
+    if [ -x "$SRC/Contents/MacOS/installbuilder.sh" ]; then
+      echo "InstallBuilder installer detected: $SRC" >> "$OUT/install.log"
+      "$SRC/Contents/MacOS/installbuilder.sh" --mode unattended --prefix "$PREFIX" >> "$OUT/install.log" 2>&1
+      cp /tmp/bitrock_installer*.log "$TMPDIR"/bitrock_installer*.log "$OUT/" 2>/dev/null
+    else
+      cp -R "$SRC" "$PREFIX/" >> "$OUT/install.log" 2>&1
+    fi
+  fi
   hdiutil detach "$MNT" -quiet
 fi
+APP="$(find "$PREFIX" -maxdepth 2 -name 'BonitaStudio*.app' -type d | head -1)"
 BIN="$(find "$APP/Contents/MacOS" -maxdepth 1 -type f -perm -u+x 2>/dev/null | head -1)"
 if [ -n "$BIN" ]; then
-  record install PASS "copied $(basename "$APP") to $PREFIX" $(( $(now)-t0 ))
+  record install PASS "installed $(basename "$APP") to $PREFIX" $(( $(now)-t0 ))
 else
-  record install FAIL "could not mount the dmg or find the .app launcher (see install.log)" $(( $(now)-t0 )); finish
+  ls -laR "$PREFIX" 2>/dev/null | head -50 >> "$OUT/install.log"
+  record install FAIL "could not install or find the Studio .app (see install.log)" $(( $(now)-t0 )); finish
 fi
 
-# Gatekeeper: the shipped app must be signed and notarized, or users get a warning.
-if spctl --assess --type execute "$APP" >> "$OUT/install.log" 2>&1; then
-  record gatekeeper PASS "app is signed and accepted by Gatekeeper"
-else
-  record gatekeeper FAIL "Gatekeeper rejects the app: users would see an 'unidentified developer' warning"
-fi
+case "$GK" in
+  ok) record gatekeeper PASS "downloaded app is signed and accepted by Gatekeeper" ;;
+  *)  record gatekeeper FAIL "Gatekeeper rejects the downloaded app: users would see an 'unidentified developer' warning" ;;
+esac
 
 # --- 2. Start Studio and wait for the health endpoint -----------------------------
 t0=$(now)

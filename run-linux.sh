@@ -7,10 +7,11 @@ cd "$(dirname "$0")"
 INSTALLER="${1:-$(ls binaries/*.run | head -1)}"
 RESULTS="results/linux"
 rm -rf "$RESULTS"; mkdir -p "$RESULTS"
+chmod a+rwx "$RESULTS"   # the container runs as its own user (tester), whatever the host uid is
 
 docker build -q -t studio-smoke-linux docker/linux > /dev/null
 docker run --rm \
-  --user "$(id -u):$(id -g)" -e HOME=/tmp/home \
+  -e HOME=/tmp/home \
   -e STARTUP_TIMEOUT -e STABILITY_WAIT \
   -v "$PWD/scripts:/scripts:ro" \
   -v "$(cd "$(dirname "$INSTALLER")" && pwd):/installer:ro" \

@@ -18,7 +18,8 @@ $ErrorActionPreference = 'Continue'
 if (-not (Test-Path $Installer)) { Write-Error "installer not found: $Installer"; exit 2 }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out    = (Resolve-Path $Out).Path
-$Work   = Join-Path $env:TEMP ("studio-smoke-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+# Short path on purpose: avoids long/8.3 TEMP paths (C:\Users\RUNNER~1\...) in the installer.
+$Work   = Join-Path 'C:\smoke' ([guid]::NewGuid().ToString('N').Substring(0, 8))
 $Prefix = Join-Path $Work 'studio'
 $Log    = Join-Path $Prefix 'workspace\.metadata\.log'
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
@@ -80,8 +81,15 @@ function Get-HealthStatus($Port) {
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $localInstaller = Join-Path $Work (Split-Path $Installer -Leaf)
 Copy-Item $Installer $localInstaller   # don't execute from the network share
+$installStart = Get-Date
 $p = Start-Process -FilePath $localInstaller -Wait -PassThru `
-       -ArgumentList '--mode', 'unattended', '--prefix', "`"$Prefix`"", '--debugtrace', "`"$Out\install.log`""
+       -ArgumentList '--mode', 'unattended', '--unattendedmodeui', 'none', '--prefix', "`"$Prefix`""
+# InstallBuilder writes a readable log to TEMP (bitrock_installer*.log); keep it.
+Get-ChildItem $env:TEMP -Filter 'bitrock_installer*.log' -ErrorAction SilentlyContinue |
+  Where-Object { $_.LastWriteTime -ge $installStart } |
+  ForEach-Object { Copy-Item $_.FullName (Join-Path $Out 'install.log') }
+Get-ChildItem $Prefix -ErrorAction SilentlyContinue | Select-Object Name, Length |
+  Out-String | Add-Content (Join-Path $Out 'install.log')
 $Launcher = Get-ChildItem $Prefix -Filter 'BonitaStudio*.exe' -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
 if ($p.ExitCode -eq 0 -and $Launcher) {
