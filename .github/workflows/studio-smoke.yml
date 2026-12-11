@@ -1,8 +1,9 @@
-name: Studio smoke test
+name: Bonita smoke test
 
-# Installs Bonita Studio on Linux, Windows and macOS, starts it, and checks it is
-# healthy. The workflow only downloads the installers and calls scripts/smoke-*.
-# All test logic is in those scripts, which also run locally (run-linux.sh, run-windows.sh).
+# Installs Bonita Studio on Linux, Windows and macOS and starts the Tomcat bundle,
+# then checks they are healthy. The workflow only downloads the binaries and calls
+# scripts/smoke-*. All test logic is in those scripts, which also run locally
+# (run-linux.sh, run-windows.sh, run-tomcat.sh).
 
 on:
   workflow_dispatch:
@@ -19,12 +20,30 @@ on:
       macos-installer-url:
         description: URL of the macOS .dmg installer
         default: https://github.com/bonitasoft/bonita-platform-releases/releases/download/2023.2-u0/BonitaStudioCommunity-2023.2-u0-x86_64.dmg
+      tomcat-bundle-url:
+        description: URL of the Tomcat bundle .zip (keep its original file name, the version check reads it)
+        default: https://github.com/bonitasoft/bonita-platform-releases/releases/download/2023.2-u0/BonitaCommunity-2023.2-u0.zip
 
 permissions:
   contents: read
   checks: write   # test report annotations
 
 jobs:
+  tomcat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download bundle
+        env: { URL: "${{ inputs.tomcat-bundle-url }}" }
+        run: mkdir -p binaries && curl -fsSL -o "binaries/$(basename "$URL")" "$URL"
+      - name: Smoke test
+        env: { URL: "${{ inputs.tomcat-bundle-url }}" }
+        run: ./run-tomcat.sh "binaries/$(basename "$URL")"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "smoke-tomcat-${{ inputs.version }}", path: results/tomcat }
+
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -72,7 +91,7 @@ jobs:
         with: { name: "smoke-macos-${{ inputs.version }}", path: results/macos }
 
   report:
-    needs: [linux, windows, macos]
+    needs: [tomcat, linux, windows, macos]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -80,11 +99,11 @@ jobs:
         with: { path: results }
       - name: Summary
         run: |
-          echo "## Studio smoke test — ${{ inputs.version }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Bonita smoke test — ${{ inputs.version }}" >> "$GITHUB_STEP_SUMMARY"
           echo "| OS | Check | Result | Detail |" >> "$GITHUB_STEP_SUMMARY"
           echo "|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
           for f in results/*/summary.json; do
             jq -r '.os as $os | .checks[] | "| \($os) | \(.name) | \({"PASS":"✅","KNOWN":"⚠️ known issue","FAIL":"❌"}[.result] // .result) | \(.detail) |"' "$f" >> "$GITHUB_STEP_SUMMARY"
           done
       - uses: mikepenz/action-junit-report@v5
-        with: { report_paths: "results/*/junit.xml", check_name: Studio smoke test }
+        with: { report_paths: "results/*/junit.xml", check_name: Bonita smoke test }

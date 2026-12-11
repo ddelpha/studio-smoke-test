@@ -1,9 +1,10 @@
-# Bonita Studio smoke test
+# Bonita smoke test
 
-Automates the manual release check "install Studio, launch it, check it starts correctly"
-on Linux, Windows and macOS. No one needs a Mac or a Windows PC to validate a release.
+Automates the manual release check "launch a Tomcat, a Studio, check it starts correctly":
+Studio on Linux, Windows and macOS, and the Tomcat bundle. No one needs a Mac or a
+Windows PC to validate a release.
 
-## What it checks
+## What it checks: Studio
 
 For each OS, starting from a clean machine:
 
@@ -22,6 +23,26 @@ Studio writes the health endpoint's port to its workspace log
 Each run writes to `results/<os>/`: `summary.json`, `junit.xml`, `screenshot.png`, the
 workspace log, the console output and the install log.
 
+## What it checks: Tomcat bundle
+
+The bundle `.zip`, started with its default configuration (embedded H2 database), in a
+clean Linux container with the exact Java version the bundle requires (11 for 2023.x,
+17 for later versions; read from `start-bonita.sh`).
+
+| Check | Passes when |
+|---|---|
+| `unpack` | The zip is valid and contains `start-bonita.sh` |
+| `start` | `start-bonita.sh` succeeds and `/bonita/` answers 200 before the timeout (default 300 s) |
+| `login` | The technical user (`install`/`install` by default) can log in |
+| `version` | The bundle reports the version in its file name (e.g. `BonitaCommunity-2023.2-u0.zip` → `2023.2-u0`): catches a mislabelled binary |
+| `rest-api` | The tenant is running and the default applications are installed |
+| `stability` | It still answers 30 s later |
+| `no-log-errors` | `bonita.log` has no `ERROR`/`SEVERE` entries and `incidents.log` is empty |
+| `shutdown` | `stop-bonita.sh` stops Tomcat within 60 s |
+
+Results go to `results/tomcat/`: `summary.json`, `junit.xml`, Tomcat's logs, and the
+output of `start-bonita.sh` / `stop-bonita.sh`.
+
 ## Known issues
 
 A check can end in `PASS`, `FAIL` or `KNOWN`. `KNOWN` means a known product bug with a
@@ -38,8 +59,6 @@ and report that location in the `install` check.
 
 When a ticket is fixed, remove its exception (`$KnownIssue` in `smoke-windows.ps1`).
 
-**Not covered yet:** the embedded Tomcat/runtime only starts once a project is
-deployed, so "the runtime works" is not checked.
 
 ## Layout
 
@@ -48,10 +67,13 @@ scripts/
   smoke-linux.sh       Linux test (any machine with Xvfb + GTK3 + WebKitGTK)
   smoke-windows.ps1    Windows test (needs an interactive desktop session)
   smoke-macos.sh       macOS test (needs a logged-in GUI session)
+  smoke-tomcat.sh      Tomcat bundle test (any Linux machine with the right Java)
   lib/report.sh        summary.json / junit.xml for the bash scripts
 run-linux.sh           Linux test locally, in a clean Docker container
 run-windows.sh         Windows test locally, in a Windows 11 VM (dockur/windows)
+run-tomcat.sh          Tomcat bundle test locally, in a clean Docker container
 docker/linux/          image used by run-linux.sh (also used in CI)
+docker/tomcat/         image used by run-tomcat.sh (also used in CI)
 docker/windows/oem/    first-boot setup + logon agent for the Windows VM
 .github/workflows/     the same scripts on GitHub-hosted runners
 ```
@@ -64,7 +86,13 @@ Put installers in `binaries/` (the last public Community release works for devel
 
 ```bash
 gh release download 2023.2-u0 -R bonitasoft/bonita-platform-releases \
-  -p '*x86_64.run' -p '*x86_64.exe' -D binaries
+  -p '*x86_64.run' -p '*x86_64.exe' -p 'BonitaCommunity-*.zip' -D binaries
+```
+
+**Tomcat bundle** (~1 min):
+
+```bash
+./run-tomcat.sh                      # or ./run-tomcat.sh path/to/BonitaCommunity-<version>.zip
 ```
 
 **Linux** (~1 min):
@@ -86,7 +114,7 @@ It runs on GitHub's `macos-15` runners, or on any Mac (`./scripts/smoke-macos.sh
 
 ## Run on GitHub
 
-*Actions → Studio smoke test → Run workflow*. Give the installer URLs. The job summary
+*Actions → Bonita smoke test → Run workflow*. Give the installer and bundle URLs. The job summary
 shows a table of every check on every OS. Screenshots and logs are kept as run artifacts.
 
 ## Container workarounds (Linux, CI only)
@@ -101,6 +129,7 @@ These are needed in a bare container. A real desktop already has them:
 ## Next steps
 
 - Point the inputs at pre-release binaries instead of the public 2023.2 build.
-- Subscription edition (needs a licence on the test machine).
+- Subscription edition (needs a licence on the test machine), for Studio and Tomcat.
+- Tomcat on a real database (PostgreSQL in a side container) instead of H2.
 - Hook it into the release process: run it automatically after each release build.
 - Optionally: open a sample project and deploy it, to check the runtime starts too.
