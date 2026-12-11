@@ -10,6 +10,7 @@ For each OS, starting from a clean machine:
 | Check | Passes when |
 |---|---|
 | `install` | The installer runs unattended and the Studio launcher exists |
+| `installer-exit-code` (Windows only) | The installer returns 0. See *Known issues* |
 | `gatekeeper` (macOS only) | The app is signed and notarized (no "unidentified developer" warning) |
 | `startup` | Studio's built-in health endpoint `GET /api/workspace/status/` answers `Studio is alive` before the timeout (default 300 s) |
 | `stability` | It still answers 30 s later (catches crash-after-startup) |
@@ -20,6 +21,22 @@ Studio writes the health endpoint's port to its workspace log
 
 Each run writes to `results/<os>/`: `summary.json`, `junit.xml`, `screenshot.png`, the
 workspace log, the console output and the install log.
+
+## Known issues
+
+A check can end in `PASS`, `FAIL` or `KNOWN`. `KNOWN` means a known product bug with a
+ticket: it is shown in the report (⚠️ in the GitHub summary, *skipped* in JUnit) but does
+not fail the run. Any other failure still turns the run red.
+
+| Check | Issue | Ticket |
+|---|---|---|
+| `installer-exit-code` | The Windows unattended installer returns 1 although the install succeeded. Only exit code 1 is tolerated | BPA-1106 |
+
+The Windows and macOS installers also ignore `--prefix` (won't fix: unattended install is
+not part of the product specification). The scripts find Studio where the installer put it,
+and report that location in the `install` check.
+
+When a ticket is fixed, remove its exception (`$KnownIssue` in `smoke-windows.ps1`).
 
 **Not covered yet:** the embedded Tomcat/runtime only starts once a project is
 deployed, so "the runtime works" is not checked.

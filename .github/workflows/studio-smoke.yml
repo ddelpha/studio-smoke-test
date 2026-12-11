@@ -84,7 +84,7 @@ jobs:
           echo "| OS | Check | Result | Detail |" >> "$GITHUB_STEP_SUMMARY"
           echo "|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
           for f in results/*/summary.json; do
-            jq -r '.os as $os | .checks[] | "| \($os) | \(.name) | \(if .result=="PASS" then "✅" else "❌" end) | \(.detail) |"' "$f" >> "$GITHUB_STEP_SUMMARY"
+            jq -r '.os as $os | .checks[] | "| \($os) | \(.name) | \({"PASS":"✅","KNOWN":"⚠️ known issue","FAIL":"❌"}[.result] // .result) | \(.detail) |"' "$f" >> "$GITHUB_STEP_SUMMARY"
           done
       - uses: mikepenz/action-junit-report@v5
         with: { report_paths: "results/*/junit.xml", check_name: Studio smoke test }
