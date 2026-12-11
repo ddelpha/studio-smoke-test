@@ -84,18 +84,35 @@ Copy-Item $Installer $localInstaller   # don't execute from the network share
 $installStart = Get-Date
 $p = Start-Process -FilePath $localInstaller -Wait -PassThru `
        -ArgumentList '--mode', 'unattended', '--unattendedmodeui', 'none', '--prefix', "`"$Prefix`""
-# InstallBuilder writes a readable log to TEMP (bitrock_installer*.log); keep it.
-Get-ChildItem $env:TEMP -Filter 'bitrock_installer*.log' -ErrorAction SilentlyContinue |
+$diag = Join-Path $Out 'install.log'
+"installer exit code: $($p.ExitCode)" | Set-Content $diag
+# InstallBuilder writes a readable log (bitrock_installer*.log) to a temp folder; keep any.
+$tempDirs = @($env:TEMP, "$env:SystemRoot\Temp") + @(Get-ChildItem 'C:\Users\*\AppData\Local\Temp' -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName)
+Get-ChildItem $tempDirs -Filter 'bitrock_installer*.log' -ErrorAction SilentlyContinue |
   Where-Object { $_.LastWriteTime -ge $installStart } |
-  ForEach-Object { Copy-Item $_.FullName (Join-Path $Out 'install.log') }
-Get-ChildItem $Prefix -ErrorAction SilentlyContinue | Select-Object Name, Length |
-  Out-String | Add-Content (Join-Path $Out 'install.log')
+  ForEach-Object { "----- $($_.FullName)" | Add-Content $diag; Get-Content $_.FullName | Add-Content $diag }
+
 $Launcher = Get-ChildItem $Prefix -Filter 'BonitaStudio*.exe' -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
+$Where = $Prefix
+if (-not $Launcher) {
+  # The installer may not honour --prefix: look where a user install would land.
+  $Launcher = Get-ChildItem 'C:\', $env:USERPROFILE, $env:ProgramFiles, $env:LOCALAPPDATA -Depth 2 `
+                -Filter 'BonitaStudio*.exe' -ErrorAction SilentlyContinue |
+              Where-Object { $_.CreationTime -ge $installStart -and $_.FullName -ne $localInstaller -and $_.Name -notmatch 'uninstall' } |
+              Select-Object -First 1
+  if ($Launcher) { $Prefix = $Launcher.DirectoryName; $Where = "$Prefix (installer ignored --prefix)" }
+}
+"----- files under $Work" | Add-Content $diag
+Get-ChildItem $Work -Recurse -Depth 1 -ErrorAction SilentlyContinue | ForEach-Object FullName | Add-Content $diag
+$Log = Join-Path $Prefix 'workspace\.metadata\.log'
 if ($p.ExitCode -eq 0 -and $Launcher) {
-  Record 'install' 'PASS' "installed to $Prefix" $sw.Elapsed.TotalSeconds
+  Record 'install' 'PASS' "installed to $Where" $sw.Elapsed.TotalSeconds
+} elseif ($Launcher) {
+  # Installed but reported an error: fail the check, still try to start Studio for more evidence.
+  Record 'install' 'FAIL' "installer exit code $($p.ExitCode) although Studio was installed to $Where (see install.log)" $sw.Elapsed.TotalSeconds
 } else {
-  Record 'install' 'FAIL' "installer exit code $($p.ExitCode), launcher found: $([bool]$Launcher) (see install.log)" $sw.Elapsed.TotalSeconds
+  Record 'install' 'FAIL' "installer exit code $($p.ExitCode), no Studio launcher found (see install.log)" $sw.Elapsed.TotalSeconds
   Finish
 }
 

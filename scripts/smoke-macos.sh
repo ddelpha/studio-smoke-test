@@ -59,8 +59,11 @@ if hdiutil attach "$INSTALLER" -nobrowse -readonly -mountpoint "$MNT" > "$OUT/in
     spctl --assess --type execute -vv "$SRC" >> "$OUT/install.log" 2>&1 && GK=ok || GK=rejected
     if [ -x "$SRC/Contents/MacOS/installbuilder.sh" ]; then
       echo "InstallBuilder installer detected: $SRC" >> "$OUT/install.log"
+      "$SRC/Contents/MacOS/installbuilder.sh" --help > "$OUT/installer-help.txt" 2>&1
       "$SRC/Contents/MacOS/installbuilder.sh" --mode unattended --prefix "$PREFIX" >> "$OUT/install.log" 2>&1
-      cp /tmp/bitrock_installer*.log "$TMPDIR"/bitrock_installer*.log "$OUT/" 2>/dev/null
+      echo "installer exit code: $?" >> "$OUT/install.log"
+      find /tmp /private/tmp "${TMPDIR:-/tmp}" -maxdepth 2 -name 'bitrock_installer*.log' -newer "$WORK" \
+        -exec cp {} "$OUT/" \; 2>/dev/null
     else
       cp -R "$SRC" "$PREFIX/" >> "$OUT/install.log" 2>&1
     fi
@@ -68,9 +71,16 @@ if hdiutil attach "$INSTALLER" -nobrowse -readonly -mountpoint "$MNT" > "$OUT/in
   hdiutil detach "$MNT" -quiet
 fi
 APP="$(find "$PREFIX" -maxdepth 2 -name 'BonitaStudio*.app' -type d | head -1)"
+WHERE="$PREFIX"
+if [ -z "$APP" ]; then
+  # The installer may not honour --prefix: look where a user install would land.
+  APP="$(find /Applications "$HOME/Applications" "$HOME" -maxdepth 3 -name 'BonitaStudio*.app' -type d \
+           -newer "$WORK" 2>/dev/null | head -1)"
+  [ -n "$APP" ] && WHERE="$(dirname "$APP") (installer ignored --prefix)"
+fi
 BIN="$(find "$APP/Contents/MacOS" -maxdepth 1 -type f -perm -u+x 2>/dev/null | head -1)"
 if [ -n "$BIN" ]; then
-  record install PASS "installed $(basename "$APP") to $PREFIX" $(( $(now)-t0 ))
+  record install PASS "installed $(basename "$APP") to $WHERE" $(( $(now)-t0 ))
 else
   ls -laR "$PREFIX" 2>/dev/null | head -50 >> "$OUT/install.log"
   record install FAIL "could not install or find the Studio .app (see install.log)" $(( $(now)-t0 )); finish
