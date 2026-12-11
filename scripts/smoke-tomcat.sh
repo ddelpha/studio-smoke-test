@@ -39,6 +39,7 @@ finish() { # copy evidence, write reports, exit
   if [[ -n "$HOME_DIR" && -d "$HOME_DIR/server/logs" ]]; then
     mkdir -p "$OUT/logs"; cp "$HOME_DIR"/server/logs/* "$OUT/logs/" 2>/dev/null
   fi
+  chmod -R a+rX "$OUT" 2>/dev/null   # Tomcat's logs are owner-only; the host must read the results
   if write_reports tomcat "$BUNDLE" "$OUT"; then echo "SMOKE TEST PASSED"; exit 0; else echo "SMOKE TEST FAILED"; exit 1; fi
 }
 
