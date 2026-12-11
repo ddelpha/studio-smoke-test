@@ -1,0 +1,6 @@
+binaries/
+results/
+docker/windows/golden/
+docker/windows/run/
+docker/windows/shared/
+results-windows-run.log

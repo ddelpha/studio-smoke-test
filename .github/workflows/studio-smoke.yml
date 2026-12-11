@@ -1,0 +1,90 @@
+name: Studio smoke test
+
+# Installs Bonita Studio on Linux, Windows and macOS, starts it, and checks it is
+# healthy. The workflow only downloads the installers and calls scripts/smoke-*.
+# All test logic is in those scripts, which also run locally (run-linux.sh, run-windows.sh).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Branding version, used for naming results only
+        default: 2023.2-u0
+      linux-installer-url:
+        description: URL of the Linux .run installer
+        default: https://github.com/bonitasoft/bonita-platform-releases/releases/download/2023.2-u0/BonitaStudioCommunity-2023.2-u0-x86_64.run
+      windows-installer-url:
+        description: URL of the Windows .exe installer
+        default: https://github.com/bonitasoft/bonita-platform-releases/releases/download/2023.2-u0/BonitaStudioCommunity-2023.2-u0-x86_64.exe
+      macos-installer-url:
+        description: URL of the macOS .dmg installer
+        default: https://github.com/bonitasoft/bonita-platform-releases/releases/download/2023.2-u0/BonitaStudioCommunity-2023.2-u0-x86_64.dmg
+
+permissions:
+  contents: read
+  checks: write   # test report annotations
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download installer
+        run: mkdir -p binaries && curl -fsSL -o binaries/studio.run "${{ inputs.linux-installer-url }}"
+      - name: Smoke test
+        run: ./run-linux.sh binaries/studio.run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "smoke-linux-${{ inputs.version }}", path: results/linux }
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force binaries | Out-Null
+          Invoke-WebRequest -UseBasicParsing -OutFile binaries\studio.exe "${{ inputs.windows-installer-url }}"
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke-windows.ps1 `
+            -Installer binaries\studio.exe -Out results\windows
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "smoke-windows-${{ inputs.version }}", path: results/windows }
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download installer
+        run: mkdir -p binaries && curl -fsSL -o binaries/studio.dmg "${{ inputs.macos-installer-url }}"
+      - name: Smoke test
+        run: ./scripts/smoke-macos.sh binaries/studio.dmg results/macos
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "smoke-macos-${{ inputs.version }}", path: results/macos }
+
+  report:
+    needs: [linux, windows, macos]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: results }
+      - name: Summary
+        run: |
+          echo "## Studio smoke test — ${{ inputs.version }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "| OS | Check | Result | Detail |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          for f in results/*/summary.json; do
+            jq -r '.os as $os | .checks[] | "| \($os) | \(.name) | \(if .result=="PASS" then "✅" else "❌" end) | \(.detail) |"' "$f" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: mikepenz/action-junit-report@v5
+        with: { report_paths: "results/*/junit.xml", check_name: Studio smoke test }
