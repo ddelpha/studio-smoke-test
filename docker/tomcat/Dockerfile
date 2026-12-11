@@ -4,7 +4,7 @@
 ARG JAVA_VERSION=17
 FROM eclipse-temurin:${JAVA_VERSION}-jre-jammy
 
-RUN apt-get update && apt-get install -y --no-install-recommends unzip curl procps \
+RUN apt-get update && apt-get install -y --no-install-recommends unzip curl procps postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
 # Non-root user, like a real service account.

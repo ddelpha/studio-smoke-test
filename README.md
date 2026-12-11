@@ -25,13 +25,20 @@ workspace log, the console output and the install log.
 
 ## What it checks: Tomcat bundle
 
-The bundle `.zip`, started with its default configuration (embedded H2 database), in a
-clean Linux container with the exact Java version the bundle requires (11 for 2023.x,
-17 for later versions; read from `start-bonita.sh`).
+The bundle `.zip` in a clean Linux container, with the exact Java version the bundle
+requires (11 for 2023.x, 17 for later versions; read from `start-bonita.sh`). It runs
+twice:
+
+- **H2**: the default configuration, as a user trying Bonita out gets it.
+- **PostgreSQL**: closer to production. A PostgreSQL container (version 15 by default,
+  `PG_VERSION` to change it) runs next to the test, with one database for the engine and
+  one for business data (BDM), and prepared transactions enabled, as Bonita requires.
+  The test writes the connection settings into `setup/database.properties`.
 
 | Check | Passes when |
 |---|---|
 | `unpack` | The zip is valid and contains `start-bonita.sh` |
+| `database` (PostgreSQL only) | Before start: both databases are reachable and allow prepared transactions. After start: the engine created its tables and tenant in PostgreSQL, and no H2 files exist (no silent fallback to H2) |
 | `start` | `start-bonita.sh` succeeds and `/bonita/` answers 200 before the timeout (default 300 s) |
 | `login` | The technical user (`install`/`install` by default) can log in |
 | `version` | The bundle reports the version in its file name (e.g. `BonitaCommunity-2023.2-u0.zip` → `2023.2-u0`): catches a mislabelled binary |
@@ -40,8 +47,9 @@ clean Linux container with the exact Java version the bundle requires (11 for 20
 | `no-log-errors` | `bonita.log` has no `ERROR`/`SEVERE` entries and `incidents.log` is empty |
 | `shutdown` | `stop-bonita.sh` stops Tomcat within 60 s |
 
-Results go to `results/tomcat/`: `summary.json`, `junit.xml`, Tomcat's logs, and the
-output of `start-bonita.sh` / `stop-bonita.sh`.
+Results go to `results/tomcat-h2/` and `results/tomcat-postgres/`: `summary.json`,
+`junit.xml`, Tomcat's logs, the output of `start-bonita.sh` / `stop-bonita.sh`, and for
+PostgreSQL the `database.properties` used and the PostgreSQL server log.
 
 ## Known issues
 
@@ -73,7 +81,7 @@ run-linux.sh           Linux test locally, in a clean Docker container
 run-windows.sh         Windows test locally, in a Windows 11 VM (dockur/windows)
 run-tomcat.sh          Tomcat bundle test locally, in a clean Docker container
 docker/linux/          image used by run-linux.sh (also used in CI)
-docker/tomcat/         image used by run-tomcat.sh (also used in CI)
+docker/tomcat/         image used by run-tomcat.sh (also used in CI), PostgreSQL init script
 docker/windows/oem/    first-boot setup + logon agent for the Windows VM
 .github/workflows/     the same scripts on GitHub-hosted runners
 ```
@@ -92,7 +100,8 @@ gh release download 2023.2-u0 -R bonitasoft/bonita-platform-releases \
 **Tomcat bundle** (~1 min):
 
 ```bash
-./run-tomcat.sh                      # or ./run-tomcat.sh path/to/BonitaCommunity-<version>.zip
+./run-tomcat.sh                      # H2, or ./run-tomcat.sh path/to/BonitaCommunity-<version>.zip
+DB=postgres ./run-tomcat.sh          # PostgreSQL 15 (PG_VERSION=16 ... to change it)
 ```
 
 **Linux** (~1 min):
@@ -130,6 +139,6 @@ These are needed in a bare container. A real desktop already has them:
 
 - Point the inputs at pre-release binaries instead of the public 2023.2 build.
 - Subscription edition (needs a licence on the test machine), for Studio and Tomcat.
-- Tomcat on a real database (PostgreSQL in a side container) instead of H2.
+- Tomcat on the other supported databases (MySQL, SQL Server, Oracle) if needed.
 - Hook it into the release process: run it automatically after each release build.
 - Optionally: open a sample project and deploy it, to check the runtime starts too.

@@ -23,6 +23,9 @@ on:
       tomcat-bundle-url:
         description: URL of the Tomcat bundle .zip (keep its original file name, the version check reads it)
         default: https://github.com/bonitasoft/bonita-platform-releases/releases/download/2023.2-u0/BonitaCommunity-2023.2-u0.zip
+      postgres-version:
+        description: PostgreSQL version for the Tomcat-on-PostgreSQL test (one the release supports)
+        default: "15"
 
 permissions:
   contents: read
@@ -30,8 +33,13 @@ permissions:
 
 jobs:
   tomcat:
+    name: tomcat (${{ matrix.db }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [h2, postgres]
     steps:
       - uses: actions/checkout@v4
       - name: Download bundle
@@ -39,10 +47,10 @@ jobs:
         run: mkdir -p binaries && curl -fsSL -o "binaries/$(basename "$URL")" "$URL"
       - name: Smoke test
         env: { URL: "${{ inputs.tomcat-bundle-url }}" }
-        run: ./run-tomcat.sh "binaries/$(basename "$URL")"
+        run: DB=${{ matrix.db }} PG_VERSION=${{ inputs.postgres-version }} ./run-tomcat.sh "binaries/$(basename "$URL")"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "smoke-tomcat-${{ inputs.version }}", path: results/tomcat }
+        with: { name: "smoke-tomcat-${{ matrix.db }}-${{ inputs.version }}", path: "results/tomcat-${{ matrix.db }}" }
 
   linux:
     runs-on: ubuntu-24.04
